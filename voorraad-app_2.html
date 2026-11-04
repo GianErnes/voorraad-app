@@ -6,10 +6,10 @@
   ╔══════════════════════════════════════════════════════════════════════╗
   ║  VOORRAAD-APP — ERNES SCHILDERS                                      ║
   ║  Single-file HTML · Supabase backend · GitHub Pages hosting          ║
-  ║  Versie: 2.26.1 — LET OP: leidend is de APP_VERSION constante in het  ║
+  ║  Versie: 2.26.2 — LET OP: leidend is de APP_VERSION constante in het  ║
   ║  script. Bump ALTIJD allebei, anders leest de volgende sessie hier   ║
   ║  een verouderd nummer en gaat die van een oude basis uit.            ║
-  ║  Laatst gewijzigd: 2026-11-01                                        ║
+  ║  Laatst gewijzigd: 2026-11-04                                        ║
   ╠══════════════════════════════════════════════════════════════════════╣
   ║                                                                      ║
   ║  ⚠️  LEES DIT ALS EERSTE — VOOR JE IETS WIJZIGT                       ║
@@ -334,6 +334,14 @@
   ║    └─ Kop stond vijf releases op 2.21.2; start.html leest 'Versie:' ║
   ║       en toonde de tegel uit-sync. Kop = HARD ANKER, bump altijd.   ║
   ║    └─ CHANGELOG_PUBLIC tijdelijk false (welkomstkaart niet opnieuw). ║
+  ║  • v2.26.2 — Zolder = magazijnlocatie (buses.loc_type 'magazijn')    ║
+  ║    └─ bestelvoorraad = schap (products.qty) + magazijn-locaties;     ║
+  ║       telt in bestellijst, tekort, dashboard, balk/kleur, aanvullen. ║
+  ║    └─ Bus aanvullen uit meerdere plekken: verdeling zichtbaar en     ║
+  ║       aanpasbaar per bron, per bron hele aanvul-eenheden, som moet   ║
+  ║       kloppen; boekt per bron (history transfer met location_id).   ║
+  ║    └─ Migratie: migratie-v2.26.2-magazijnlocaties.sql (loc_type).   ║
+  ║    └─ Zonder kolom: alles gedraagt zich als v2.26.1 (loc_type=bus). ║
   ║                                                                      ║
   ║  VASTE INSTELLINGEN:                                                 ║
   ║  • Eigenaar-pin: 7102 (alleen bij wisselen naar Gian/Max)            ║
@@ -1071,7 +1079,7 @@
 
 <script>
 // ====================== VERSIE-INFO ======================
-const APP_VERSION = '2.26.1';
+const APP_VERSION = '2.26.2';
 const BUILD_DATE = '2026-10-29';
 const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 
@@ -1106,9 +1114,15 @@ const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 })();
 // Op true: welkomstkaart verschijnt automatisch op dashboard bij nieuwe versie.
 // Op false: alleen via Instellingen → Wat is nieuw zichtbaar (handig bij interne wijzigingen).
-const CHANGELOG_PUBLIC = false; // v2.26.1: interne wijziging, bij v2.27.0 weer true
+const CHANGELOG_PUBLIC = true; // v2.26.2: weer zichtbaar (v2.26.1 was alleen onderhoud)
 const CHANGELOG_HTML = `
-  <strong>v${APP_VERSION}</strong> — alleen onderhoud: versieregel in de bestandskop rechtgezet, geen wijzigingen in de app.<br><br>
+  <strong>v${APP_VERSION}</strong> — de zolder telt mee als magazijn:<br><br>
+  • <strong>🏠 Zolder is nu een magazijnlocatie</strong>, geen bus meer. Wat op zolder ligt telt mee voor bestellen: de bestellijst, het tekort, "Laag op voorraad" en de balk op de productkaart rekenen met schap + zolder samen. Een product met 21 op het schap en 252 op zolder staat dus niet meer op de bestellijst.<br><br>
+  • Op de kaart zie je waar het ligt: <code>21 op schap + 252 op zolder</code>. Voor producten die alleen op het schap liggen verandert er niets.<br><br>
+  • <strong>Bus aanvullen</strong> rekent ook met schap + zolder. Moet er van twee plekken gehaald worden, dan toont de regel de verdeling (bv. <code>21 schap · 3 zolder</code>) en kun je die aanpassen — haal je toch alles van zolder, vul dat in. De som moet kloppen, anders kleurt de regel rood en kun je niet bevestigen. De app boekt precies wat je invult.<br><br>
+  • Instellingen → Bussen beheren: per locatie kies je <em>Bus</em> of <em>Magazijnlocatie</em>.<br><br>
+  • Vereist de SQL-migratie van deze versie (één kolom). Zonder die migratie werkt alles zoals voorheen.<br><br>
+  <em>Eerder (v2.26.1):</em> alleen onderhoud: versieregel in de bestandskop rechtgezet.<br><br>
   <em>Eerder (v2.26.0):</em> slot op de database:<br><br>
   • <strong>Inloggen</strong>: de app vraagt één keer per telefoon om het bedrijfsaccount (e-mail + wachtwoord). Daarna blijf je ingelogd. Zonder inloggen kan niemand meer bij de gegevens, ook niet wie de app-code vindt. Afmelden kan onderaan Instellingen.<br><br>
   • De naamkiezer "Wie ben jij vandaag?" en de eigenaar-pin blijven precies zoals ze waren.<br><br>
@@ -1740,7 +1754,8 @@ async function loadAll() {
     db.projects   = projs.map(r=>({id:r.id,name:r.name,client:r.client||'',date:r.date||'',status:r.status||'actief'}));
     db.history    = hist.map(mapHistoryRow);
     db.employees  = emps.map(r=>({id:r.id,name:r.name,active:r.active!==false,isOwner:r.is_owner===true}));
-    db.buses      = buses.map(r=>({id:r.id,name:r.name,sort:Number(r.sort_order)||0,active:r.active!==false}));
+    // v2.26.2: loc_type 'bus' | 'magazijn' (zolder). Kolom ontbreekt (migratie niet gedraaid) → 'bus', gedrag als voorheen.
+    db.buses      = buses.map(r=>({id:r.id,name:r.name,sort:Number(r.sort_order)||0,active:r.active!==false,type:r.loc_type==='magazijn'?'magazijn':'bus'}));
     db.busStock   = busStock.map(mapBusStockRow);
     db.busTargets = busTargets.map(mapBusTargetRow);
     db.staged     = staged;
@@ -2035,6 +2050,28 @@ function getBusQty(productId, busId) {
 function busTotalQty(productId) {
   return (db.busStock||[]).filter(r=>r.productId===productId).reduce((s,r)=>s+r.qty,0);
 }
+// ---------- Magazijnlocaties (v2.26.2) ----------
+// Een locatie in `buses` met loc_type 'magazijn' (zolder) is géén bus: de voorraad
+// daar telt mee als magazijn voor bestellen en voor Bus aanvullen. Alleen de echte
+// bussen (loc_type 'bus') zijn "onderweg".
+function isDepot(id) { if(!id) return true; const b=(db.buses||[]).find(b=>b.id===id); return !!(b&&b.type==='magazijn'); }
+function depotLocations() { return (db.buses||[]).filter(b=>b.active&&b.type==='magazijn'); }
+function locIcon(id) { return isDepot(id)?'🏠':'🚐'; }
+function depotQty(productId) {
+  return (db.busStock||[]).filter(r=>r.productId===productId&&isDepot(r.busId)).reduce((s,r)=>s+r.qty,0);
+}
+// Voorraad in echte bussen (zonder magazijnlocaties).
+function vanTotalQty(productId) {
+  return (db.busStock||[]).filter(r=>r.productId===productId&&!isDepot(r.busId)).reduce((s,r)=>s+r.qty,0);
+}
+// BESTELVOORRAAD: schap + magazijnlocaties. Dit is het getal waar min/streef tegen
+// afgezet worden — overal (bestellijst, dashboard, balk, kleur, aanvullen).
+function stockQty(p) { return Math.round((p.qty+depotQty(p.id))*1000)/1000; }
+// "21 op schap + 252 op zolder" — leeg als alles op het schap ligt.
+function stockBreakdown(p) {
+  const parts=(db.busStock||[]).filter(r=>r.productId===p.id&&isDepot(r.busId)&&r.qty>0).map(r=>`${roundQty(r.qty)} op ${locName(r.busId).replace(/^🏠\s*/,'').toLowerCase()}`);
+  return parts.length?`${roundQty(p.qty)} op schap + ${parts.join(' + ')}`:'';
+}
 // ---------- Streefvoorraad per bus (v2.9.0) ----------
 function getBusTarget(productId, busId) {
   const row=(db.busTargets||[]).find(r=>r.productId===productId&&r.busId===busId);
@@ -2052,7 +2089,29 @@ let busRefillOverride = {};   // productId → aantal (sessie; "Toch meegeven" b
 // = productId → getelde stand (sessie; ontbreekt = systeemstand, dus geen verbruik).
 // verbruik = systeem − geteld (>0 = afboeken, <0 = meer aanwezig → bijboeken).
 let busRefillCount = {};
+// v2.26.2: verdeling over bronnen (schap + magazijnlocaties) per product, alleen in de
+// sessie: productId → { '' : aantal van schap, '<locId>': aantal van die locatie }.
+// Ontbreekt = standaardverdeling (eerst schap, dan magazijnlocaties, per bron in hele
+// aanvul-eenheden). De som moet gelijk zijn aan het aanvulgetal, anders ongeldig.
+let busRefillSplit = {};
 function isConsumable(p) { return !!(p && p.consumable); }
+// Bronnen waar aanvulvoorraad kan liggen, in haalvolgorde: schap eerst, dan de
+// magazijnlocaties (zolder). Alleen bronnen met voorraad > 0.
+function refillSources(p) {
+  const src=[{locId:null, key:'', naam:'schap', beschikbaar:roundQ(p.qty)}];
+  depotLocations().forEach(b=>src.push({locId:b.id, key:String(b.id), naam:b.name.replace(/^🏠\s*/,'').toLowerCase(), beschikbaar:roundQ(getBusQty(p.id,b.id))}));
+  return src.filter(x=>x.beschikbaar>0);
+}
+// Standaardverdeling van `aantal` over de bronnen: per bron zoveel mogelijk hele eenheden.
+function defaultSplit(sources, aantal, eenheid) {
+  let rest=aantal; const out={};
+  for(const x of sources) {
+    const hele=roundQ(Math.floor(roundQ(x.beschikbaar/eenheid))*eenheid);
+    const neem=roundQ(Math.max(0, Math.min(rest, hele)));
+    out[x.key]=neem; rest=roundQ(rest-neem);
+  }
+  return out;
+}
 function busRefillList(busId) {
   return (db.busTargets||[])
     .filter(t=>t.busId===busId && t.target>0)
@@ -2065,17 +2124,28 @@ function busRefillList(busId) {
       const huidig=geteld!=null ? geteld : systeem;        // stand waarmee tekort/aanvullen rekenen
       const verbruik=geteld!=null ? roundQ(systeem-geteld) : 0;
       const tekort=roundQ(t.target-huidig);
-      const magazijn=p.qty;
       const eenheid=refillUnitOf(p);
+      // v2.26.2: magazijn = schap + magazijnlocaties (zolder); hele eenheden per bron.
+      const sources=refillSources(p);
+      const magazijn=roundQ(sources.reduce((s,x)=>s+x.beschikbaar,0));
       const nodig=tekort>0 ? roundQ(Math.ceil(roundQ(tekort/eenheid))*eenheid) : 0;   // afgerond naar boven op hele eenheden
-      const hele=roundQ(Math.floor(roundQ(magazijn/eenheid))*eenheid);               // hele eenheden in magazijn
+      const hele=roundQ(sources.reduce((s,x)=>s+Math.floor(roundQ(x.beschikbaar/eenheid))*eenheid,0)); // hele eenheden over alle bronnen
       const alleenAangebroken = tekort>0 && hele<=0 && magazijn>0;
       let aanvullen=Math.max(0, Math.min(nodig, hele));
       let override=false;
       if(busRefillOverride[p.id]!=null) { aanvullen=Math.max(0, Math.min(busRefillOverride[p.id], magazijn)); override=true; }
+      // Verdeling: meerdere bronnen → zichtbaar en aanpasbaar; één bron → stil.
+      const multi=aanvullen>0 && sources.length>1;
+      const auto=override ? (()=>{ let rest=aanvullen; const o={}; for(const x of sources){ const n=roundQ(Math.max(0,Math.min(rest,x.beschikbaar))); o[x.key]=n; rest=roundQ(rest-n);} return o; })()
+                          : defaultSplit(sources, aanvullen, eenheid);
+      const handmatig=multi && busRefillSplit[p.id]!=null;
+      const split=handmatig ? Object.assign({}, auto, busRefillSplit[p.id]) : auto;
+      const bronnen=sources.map(x=>({locId:x.locId, key:x.key, naam:x.naam, beschikbaar:x.beschikbaar, qty:roundQ(Math.max(0, Number(split[x.key])||0))}));
+      const som=roundQ(bronnen.reduce((s,x)=>s+x.qty,0));
+      const splitFout = multi && ( som!==aanvullen || bronnen.some(x=>x.qty>x.beschikbaar) );
       return { product:p, target:t.target, huidig, systeem, geteld, verbruik, telling, tekort, magazijn, eenheid, nodig, hele, aanvullen, override,
                alleenAangebroken, na: roundQ(huidig+aanvullen),
-               tekortMagazijn: nodig>hele };
+               tekortMagazijn: nodig>hele, multi, bronnen, som, splitFout, handmatig };
     })
     .filter(r=>r && (r.tekort>0 || r.telling))
     .sort((a,b)=>(b.telling-a.telling) || a.product.name.localeCompare(b.product.name,'nl',{numeric:true,sensitivity:'base'}));
@@ -2186,7 +2256,7 @@ function usageInline(p, preRows) {
 function spikeProducts(excludeLow) {
   const idx=usageIndex();
   return db.products.map(p=>({p,sp:usageSpike(p, idx.get(p.id))})).filter(x=>x.sp)
-    .filter(x=>!excludeLow || !(x.p.qty<x.p.min))
+    .filter(x=>!excludeLow || !(stockQty(x.p)<x.p.min))
     .sort((a,b)=>(b.sp.urgent-a.sp.urgent)||(a.sp.wkLeft-b.sp.wkLeft));
 }
 function spikeCardHtml(x) {
@@ -2281,7 +2351,7 @@ function getLocQty(productId, locationId) {
 function locationOptions(selectedId, onlyActive=true) {
   const buses=onlyActive?activeBuses():(db.buses||[]);
   return `<option value=""${!selectedId?' selected':''}>🏠 Magazijn</option>`+
-    buses.map(b=>`<option value="${b.id}"${selectedId===b.id?' selected':''}>🚐 ${b.name}${b.active?'':' (inactief)'}</option>`).join('');
+    buses.map(b=>`<option value="${b.id}"${selectedId===b.id?' selected':''}>${locIcon(b.id)} ${b.name}${b.active?'':' (inactief)'}</option>`).join('');
 }
 // Centrale voorraad-mutator: schrijft delta naar magazijn (products.qty) of bus (bus_stock).
 // Leest altijd de VERSE waarde uit de DB zodat opeenvolgende mutaties op hetzelfde
@@ -2325,16 +2395,17 @@ async function applyStockDelta(productId, locationId, delta) {
 function orderQty(p) {
   const target=Number(p.target)||Number(p.min)||0;
   const pack=Number(p.pack)||1;
-  const tekort=target-p.qty;
+  const nu=stockQty(p);   // v2.26.2: schap + magazijnlocaties
+  const tekort=target-nu;
   // Regulier aanvullen alleen als het product écht onder minimum zit; anders zou een
   // losse bestelling op een product dat net onder streef zit onbedoeld worden opgehoogd.
-  const regulier = (p.qty<p.min && tekort>0) ? Math.ceil(tekort/pack)*pack : 0;
+  const regulier = (nu<p.min && tekort>0) ? Math.ceil(tekort/pack)*pack : 0;
   // Losse projectbestelling komt bovenop het reguliere aanvullen (v2.10.0)
   return Math.round((regulier + (Number(p.ordered_qty)||0))*1000)/1000;
 }
 // Hoort een product op de bestellijst? Onder minimum, óf er staat een losse
 // projectbestelling open (ordered_qty>0). Eén plek, gebruikt door alle lijsten.
-function needsOrder(p) { return p.qty<p.min || (Number(p.ordered_qty)||0)>0; }
+function needsOrder(p) { return stockQty(p)<p.min || (Number(p.ordered_qty)||0)>0; }
 function isLooseOrder(p) { return (Number(p.ordered_qty)||0)>0; }
 function orderedProjectName(p) { const pr=p.ordered_project_id?db.projects.find(x=>x.id===p.ordered_project_id):null; return pr?pr.name:'?'; }
 function workdaysSince(iso) {
@@ -2353,13 +2424,13 @@ function fmtOrderedDate(iso) {
   return d.toLocaleDateString('nl-NL',{day:'numeric',month:'short'});
 }
 function stockStatus(p) {
-  const r=p.qty/Math.max(p.min,0.001);
+  const r=stockQty(p)/Math.max(p.min,0.001);
   if(r<=0) return ['badge-low','Leeg'];
   if(r<1)  return ['badge-low','Laag'];
   if(r<1.5)return ['badge-warn','Bijna op'];
   return ['badge-ok','OK'];
 }
-function barColor(p) { const r=p.qty/Math.max(p.min,0.001); return r<1?'var(--red)':r<1.5?'var(--accent)':'var(--green)'; }
+function barColor(p) { const r=stockQty(p)/Math.max(p.min,0.001); return r<1?'var(--red)':r<1.5?'var(--accent)':'var(--green)'; }
 function openModal(id) {
   const m=document.getElementById(id);
   if(!m) return;
@@ -2404,7 +2475,7 @@ function renderPage(p) {
 
 // ====================== DASHBOARD ======================
 function renderDashboard() {
-  const low=db.products.filter(p=>p.qty<p.min);
+  const low=db.products.filter(p=>stockQty(p)<p.min);
   const totalVal=db.products.filter(p=>Number(p.min)>0).reduce((s,p)=>s+totalQty(p)*p.price,0);
   document.getElementById('stat-grid').innerHTML=`
     <div class="stat-card"><div class="stat-val">${db.products.length}</div><div class="stat-lbl">Producten</div></div>
@@ -2422,7 +2493,7 @@ function renderDashboard() {
   renderSpikeSection('spike-dash', true);   // v2.22.1
   document.getElementById('low-stock-list').innerHTML=low.length===0?'<div class="empty">✅ Alles op peil</div>':
     low.map(p=>`<div class="card" onclick="openProductDetail(${p.id})">
-      <div class="card-row"><span class="card-title">${p.name}</span><span class="badge badge-low">${p.qty} ${p.unit}</span></div>
+      <div class="card-row"><span class="card-title">${p.name}</span><span class="badge badge-low">${roundQty(stockQty(p))} ${p.unit}</span></div>
       <div class="card-sub">Min: ${p.min} · ${supplierName(p.supplier)}${isOrderActive(p)?` · <span style="color:var(--accent2);font-weight:600">📦 besteld${p.last_ordered_at?' '+fmtOrderedDate(p.last_ordered_at):''}${isLooseOrder(p)?' ('+orderedProjectName(p)+')':''}</span>`:''}</div>
     </div>`).join('');
   const recent=db.history.slice(0,dashboardRecentLimit);
@@ -2439,7 +2510,7 @@ function renderDashboard() {
         : (proj?' → '+proj.name:(isConsumptionRow(h)?' → <span style="color:var(--muted)">🧽 Algemeen verbruik</span>':h.type==='out'?' → <span style="color:var(--red)">⚠️ geen project</span>':''));
       const allCodes=(prod&&Array.isArray(prod.color_codes))?prod.color_codes:[];
       const codes=allCodes.length?` <span style="display:inline-flex;flex-wrap:wrap;gap:3px;margin-left:4px;vertical-align:middle">${allCodes.map(c=>`<span style="font-size:10px;font-family:'JetBrains Mono',monospace;background:var(--surface2);border:1px solid var(--accent);padding:1px 6px;border-radius:4px;color:var(--accent);font-weight:500;letter-spacing:.3px">${c}</span>`).join('')}</span>`:'';
-      const locTxt=(h.type!=='transfer'&&h.locationId)?'🚐 '+locName(h.locationId):'';
+      const locTxt=(h.type!=='transfer'&&h.locationId)?locIcon(h.locationId)+' '+locName(h.locationId):'';
       const meta=[h.date, h.employee?'👤 '+h.employee:'', locTxt, h.note].filter(Boolean).join(' · ');
       return `<div class="hist-item" onclick="openHistoryEdit(${h.id})"><div class="hist-dot ${h.type}"></div>
         <div><div class="hist-text">${label}: ${qtyTxt}${prod?prod.name:'?'}${codes}${projText}</div>
@@ -2475,7 +2546,7 @@ function renderStock() {
       `<div class="chip${!activeLocation?' active':''}" onclick="filterLoc(null)">🏠 Magazijn</div>`+
       activeBuses().map(b=>{
         const count=(db.busStock||[]).filter(r=>r.busId===b.id&&r.qty>0).length;
-        return `<div class="chip${activeLocation===b.id?' active':''}" onclick="filterLoc(${b.id})">🚐 ${b.name} (${count})</div>`;
+        return `<div class="chip${activeLocation===b.id?' active':''}" onclick="filterLoc(${b.id})">${locIcon(b.id)} ${b.name} (${count})</div>`;
       }).join('');
   }
   // Reset als de gekozen bus inmiddels inactief/verwijderd is
@@ -2557,7 +2628,7 @@ function renderStock() {
     const warning=zonderPrijs?` <span style="color:var(--accent)">⚠ ${zonderPrijs} zonder prijs</span>`:'';
     sumBar.style.display='';
     if(busMode){
-      const refillBtn=refill.length
+      const refillBtn=isDepot(activeLocation)?'':refill.length
         ? `<button class="btn btn-primary" style="font-size:12px;padding:6px 12px;margin:0" onclick="openBusRefill(${activeLocation})">🔄 Aanvullen (${refill.length})</button>`
         : `<button class="btn btn-secondary" style="font-size:12px;padding:6px 12px;margin:0" onclick="openBusRefill(${activeLocation})">🔄 Bus aanvullen</button>`;
       sumBar.innerHTML=`<div class="card" style="padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-size:13px"><strong>${prods.length}</strong> producten in ${locName(activeLocation)} · waarde <strong style="color:var(--accent);font-family:'JetBrains Mono',monospace">€${totalValue.toFixed(2)}</strong>${warning}</div>${refillBtn}</div></div>`;
@@ -2590,7 +2661,7 @@ function renderStock() {
         return `<div class="card">
           <div class="card-row" onclick="openProductDetail(${p.id})" style="cursor:pointer">
             <span class="card-title">${p.name}</span>
-            <span class="badge badge-blue">🚐 ${bq} ${p.unit}</span>
+            <span class="badge badge-blue">${locIcon(activeLocation)} ${bq} ${p.unit}</span>
           </div>
           ${(Array.isArray(p.color_codes)&&p.color_codes.length)?`<div onclick="openProductDetail(${p.id})" style="cursor:pointer;display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${p.color_codes.map(c=>`<span style="font-size:11px;font-family:'JetBrains Mono',monospace;background:var(--surface2);border:1px solid var(--accent);padding:2px 7px;border-radius:4px;color:var(--accent);font-weight:500;letter-spacing:.3px">${c}</span>`).join('')}</div>`:''}
           <div class="card-sub" onclick="openProductDetail(${p.id})" style="cursor:pointer">${bq} ${p.unit} in ${locName(activeLocation)} · magazijn: ${p.qty} · €${p.price}${usageInline(p, histIdx.get(p.id))}</div>
@@ -2604,14 +2675,14 @@ function renderStock() {
         </div>`;
       }
       const [bc,bl]=stockStatus(p);
-      const pct=Math.min(100,(p.qty/Math.max(p.min,1))*100);
+      const pct=Math.min(100,(stockQty(p)/Math.max(p.min,1))*100);
       return `<div class="card">
         <div class="card-row" onclick="openProductDetail(${p.id})" style="cursor:pointer">
           <span class="card-title">${p.name}</span>
           <span class="badge ${bc}">${bl}</span>
         </div>
         ${(Array.isArray(p.color_codes)&&p.color_codes.length)?`<div onclick="openProductDetail(${p.id})" style="cursor:pointer;display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${p.color_codes.map(c=>`<span style="font-size:11px;font-family:'JetBrains Mono',monospace;background:var(--surface2);border:1px solid var(--accent);padding:2px 7px;border-radius:4px;color:var(--accent);font-weight:500;letter-spacing:.3px">${c}</span>`).join('')}</div>`:''}
-        <div class="card-sub" onclick="openProductDetail(${p.id})" style="cursor:pointer">${p.qty} ${p.unit} op voorraad${busTotalQty(p.id)?` · 🚐 ${roundQty(busTotalQty(p.id))} in bussen`:''}${stagedQtyForProduct(p.id,null)?` · <span style="color:var(--accent2)">📦 ${stagedQtyForProduct(p.id,null)} klaargezet</span>`:''}${isLooseOrder(p)?` · <span style="color:var(--green)">🛒 ${p.ordered_qty} besteld</span>`:''} · min ${p.min} · €${p.price}${usageInline(p, histIdx.get(p.id))}</div>
+        <div class="card-sub" onclick="openProductDetail(${p.id})" style="cursor:pointer">${(()=>{const bd=stockBreakdown(p); return bd?`${roundQty(stockQty(p))} ${p.unit} op voorraad (${bd})`:`${p.qty} ${p.unit} op voorraad`;})()}${vanTotalQty(p.id)?` · 🚐 ${roundQty(vanTotalQty(p.id))} in bussen`:''}${stagedQtyForProduct(p.id,null)?` · <span style="color:var(--accent2)">📦 ${stagedQtyForProduct(p.id,null)} klaargezet</span>`:''}${isLooseOrder(p)?` · <span style="color:var(--green)">🛒 ${p.ordered_qty} besteld</span>`:''} · min ${p.min} · €${p.price}${usageInline(p, histIdx.get(p.id))}</div>
         <div style="display:flex;align-items:center;gap:10px;margin-top:10px">
           ${isOwner?`<button onclick="quickQty(${p.id},-0.25,null)" style="width:34px;height:34px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:20px;cursor:pointer;flex-shrink:0">−</button>`:''}
           ${isOwner
@@ -2898,7 +2969,7 @@ function renderOrders() {
           ${items.map(p=>{const q=orderQty(p);const packs=p.pack>1?Math.round(q/p.pack):0;const ordered=isOrderActive(p);return `<div class="sup-row${ordered?' ordered':''}">
             <div style="flex:1;min-width:0"><div style="font-weight:500;font-size:14px">${orderName(p)}${ordered?` <span class="badge badge-ok" style="margin-left:6px">✓ besteld ${fmtOrderedDate(p.last_ordered_at)}</span>`:''}</div>
             ${(Array.isArray(p.color_codes)&&p.color_codes.length)?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${p.color_codes.map(c=>`<span style="font-size:10px;font-family:'JetBrains Mono',monospace;background:var(--surface2);border:1px solid var(--accent);padding:1px 6px;border-radius:4px;color:var(--accent);font-weight:500;letter-spacing:.3px">${c}</span>`).join('')}</div>`:''}
-            <div class="card-sub" style="margin-top:4px">${isLooseOrder(p)?`📁 Losse bestelling voor <strong>${orderedProjectName(p)}</strong>${p.qty<p.min?` · Nu: ${p.qty} · Min: ${p.min}`:''}`:`Nu: ${p.qty} · Min: ${p.min} · Streef: ${p.target||p.min}`}</div></div>
+            <div class="card-sub" style="margin-top:4px">${isLooseOrder(p)?`📁 Losse bestelling voor <strong>${orderedProjectName(p)}</strong>${stockQty(p)<p.min?` · Nu: ${roundQty(stockQty(p))} · Min: ${p.min}`:''}`:`Nu: ${roundQty(stockQty(p))}${stockBreakdown(p)?` (${stockBreakdown(p)})`:''} · Min: ${p.min} · Streef: ${p.target||p.min}`}</div></div>
             <div style="text-align:right"><div style="font-family:'JetBrains Mono',monospace;font-size:15px;color:var(--accent)">${q} ${p.unit}</div>
             ${packs>1?`<div class="card-sub" style="font-size:11px">${packs}× ${p.pack} ${p.unit}</div>`:''}
             ${isLooseOrder(p)?`<button onclick="openReceiveSupModal(${p.supplier===null?'null':p.supplier},${p.id})" title="Alleen deze losse bestelling ontvangen" style="margin-top:6px;background:var(--green);border:1px solid var(--green);border-radius:6px;color:#fff;font-size:11px;padding:4px 9px;cursor:pointer;font-weight:500">📦 Ontvangen</button>`:''}
@@ -3048,7 +3119,7 @@ function recvRows(items,showSupplier=false) {
       <div style="flex:1;min-width:0">
         <div style="font-weight:500;font-size:14px" class="recv-name">${p.name}</div>
         ${(Array.isArray(p.color_codes)&&p.color_codes.length)?`<div style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--accent)">${p.color_codes.join(', ')}</div>`:''}
-        <div class="card-sub">${showSupplier?supplierName(p.supplier)+' · ':''}${isLooseOrder(p)?`📁 voor <strong>${orderedProjectName(p)}</strong>`:`Nu: ${p.qty} ${p.unit} · Min: ${p.min}`}</div>
+        <div class="card-sub">${showSupplier?supplierName(p.supplier)+' · ':''}${isLooseOrder(p)?`📁 voor <strong>${orderedProjectName(p)}</strong>`:`Nu: ${roundQty(stockQty(p))} ${p.unit} · Min: ${p.min}`}</div>
         ${isLooseOrder(p)&&p.ordered_project_id?`<select class="recv-dest" data-id="${p.id}" style="margin-top:6px;font-size:12px;padding:6px 8px;width:auto;max-width:100%">
           <option value="loaded" selected>🚐 Direct op project</option>
           <option value="staged">🏠 Naar magazijn</option>
@@ -4061,7 +4132,7 @@ function renderIssueProductList(prods) {
     } else {
       const q=loc?getBusQty(p.id,loc):p.qty;
       stockTxt=loc?`in ${locName(loc)}: ${q} ${p.unit}`:`op voorraad: ${q} ${p.unit}`;
-      stockColor=loc?(q>0?'var(--green)':'var(--red)'):(p.qty<=p.min?'var(--red)':'var(--green)');
+      stockColor=loc?(q>0?'var(--green)':'var(--red)'):(stockQty(p)<=p.min?'var(--red)':'var(--green)');
     }
     return `
     <div onclick="selectIssueProduct(${p.id})" style="padding:10px 14px;border-bottom:1px solid var(--border);cursor:pointer;font-size:14px" id="issue-prod-${p.id}">
@@ -4396,7 +4467,7 @@ function openTransferModal() {
   // Let op: value 'wh' = magazijn, '' = nog niet gekozen (anders botst het met de ''-=-magazijn conventie van VAN).
   document.getElementById('transfer-to').innerHTML=
     '<option value="" selected>— Kies bestemming —</option><option value="wh">🏠 Magazijn</option>'+
-    activeBuses().map(b=>`<option value="${b.id}">🚐 ${b.name}</option>`).join('');
+    activeBuses().map(b=>`<option value="${b.id}">${locIcon(b.id)} ${b.name}</option>`).join('');
   document.getElementById('transfer-search').value='';
   document.getElementById('transfer-product').value='';
   document.getElementById('transfer-selected').textContent='';
@@ -4520,11 +4591,19 @@ function openBusRefill(busId) {
   busRefillTarget=busId;
   busRefillOverride={};
   busRefillCount={};
+  busRefillSplit={};
   renderBusRefill();
   openModal('modal-bus-refill');
 }
 
+let _refillRendering=false, _refillRenderAgain=false;
 function renderBusRefill() {
+  if(_refillRendering) { _refillRenderAgain=true; return; }
+  _refillRendering=true;
+  try { renderBusRefillImpl(); }
+  finally { _refillRendering=false; if(_refillRenderAgain) { _refillRenderAgain=false; renderBusRefill(); } }
+}
+function renderBusRefillImpl() {
   const busId=busRefillTarget;
   document.getElementById('bus-refill-title').innerHTML=`${locName(busId)} aanvullen<span class="modal-close" onclick="closeModal('modal-bus-refill')">×</span>`;
   const list=busRefillList(busId);
@@ -4548,7 +4627,7 @@ function renderBusRefill() {
   const totaalKort=list.some(r=>r.tekortMagazijn);
   const heeftTelling=list.some(r=>r.telling);
   const owner=isCurrentUserOwner();
-  intro.innerHTML=`Aan te vullen tot de streefvoorraad. Dit verplaatst de aantallen van het magazijn naar ${locName(busId)}.${heeftTelling?' <strong>Verbruiksmateriaal</strong> (🧽): vul eerst in hoeveel er nog in de bus ligt — het verschil wordt als algemeen verbruik afgeboekt.':''}${totaalKort?' <span style="color:var(--accent)">⚠ Bij sommige producten is het magazijn ontoereikend — dan wordt aangevuld wat er is.</span>':''}${owner?' <span style="color:var(--muted)">Als eigenaar kun je hier de streef per product aanpassen; ✕ zet de streef op 0.</span>':''}`;
+  intro.innerHTML=`Aan te vullen tot de streefvoorraad. Dit verplaatst de aantallen van het magazijn${depotLocations().length?' (schap of '+depotLocations().map(b=>b.name.replace(/^🏠\s*/,'').toLowerCase()).join('/')+')':''} naar ${locName(busId)}.${heeftTelling?' <strong>Verbruiksmateriaal</strong> (🧽): vul eerst in hoeveel er nog in de bus ligt — het verschil wordt als algemeen verbruik afgeboekt.':''}${totaalKort?' <span style="color:var(--accent)">⚠ Bij sommige producten is het magazijn ontoereikend — dan wordt aangevuld wat er is.</span>':''}${owner?' <span style="color:var(--muted)">Als eigenaar kun je hier de streef per product aanpassen; ✕ zet de streef op 0.</span>':''}`;
   document.getElementById('bus-refill-list').innerHTML=list.map(r=>{
     const kortBadge=r.alleenAangebroken
       ?`<span style="font-size:10px;color:var(--accent);font-family:'JetBrains Mono',monospace">⚠ alleen aangebroken verpakking (${r.magazijn} ${r.product.unit}) in magazijn</span>`
@@ -4573,6 +4652,10 @@ function renderBusRefill() {
     const verbruikTxt=r.verbruik>0
       ?`<div style="font-size:11px;color:var(--accent);font-family:'JetBrains Mono',monospace;margin-top:3px" data-refill-verbruik="${r.product.id}">▼ ${r.verbruik} ${r.product.unit} verbruikt → algemeen verbruik</div>`
       :r.verbruik<0?`<div style="font-size:11px;color:var(--green);font-family:'JetBrains Mono',monospace;margin-top:3px" data-refill-verbruik="${r.product.id}">▲ ${-r.verbruik} ${r.product.unit} meer aanwezig dan de app dacht → wordt bijgeboekt</div>`:'';
+    // v2.26.2: verdeling over bronnen, alleen als er van meer dan één plek gehaald moet worden
+    const splitTxt=r.multi
+      ?`<div data-refill-split="${r.product.id}" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:5px;font-size:11px;font-family:'JetBrains Mono',monospace;color:${r.splitFout?'var(--red)':'var(--text)'}">🏠 ${r.bronnen.map(x=>`<span style="display:inline-flex;align-items:center;gap:3px"><input type="number" inputmode="decimal" step="${r.eenheid}" min="0" max="${x.beschikbaar}" value="${x.qty}" data-refill-src="${r.product.id}:${x.key}" onchange="setRefillSplit(${r.product.id}, '${x.key}', this.value)" style="width:52px;padding:2px 4px;font-size:12px;font-family:'JetBrains Mono',monospace;border:1px solid ${r.splitFout?'var(--red)':(r.handmatig?'var(--accent)':'var(--border)')};border-radius:4px;text-align:right"> ${x.naam} <span style="color:var(--muted)">(${x.beschikbaar})</span></span>`).join('')}${r.splitFout?`<span data-refill-split-fout="${r.product.id}" style="color:var(--red)">⚠ samen ${r.som}, moet ${r.aanvullen} zijn en per plek niet meer dan er ligt</span>`:(r.handmatig?`<button type="button" onclick="delete busRefillSplit[${r.product.id}];renderBusRefill()" style="font-size:10px;padding:1px 6px;border:1px solid var(--border);border-radius:6px;background:none;color:var(--muted)">↩ standaard</button>`:'')}</div>`
+      :'';
     const removeBtn=owner
       ?`<button type="button" data-refill-remove="${r.product.id}" onclick="updateBusTarget(${busId}, ${r.product.id}, 0, this)" title="Niet meer aanvullen in ${locName(busId)}" style="border:none;background:none;color:var(--muted);font-size:18px;line-height:1;padding:4px 6px;cursor:pointer">✕</button>`
       :'';
@@ -4582,6 +4665,7 @@ function renderBusRefill() {
         ${codes}
         <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:3px">${nuTxt} · ${streefTxt} · tekort ${Math.max(0,r.tekort)}${eenheidTxt} ${kortBadge}</div>
         ${verbruikTxt}
+        ${splitTxt}
         ${tochBtn}
       </div>
       <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
@@ -4597,7 +4681,11 @@ function renderBusRefill() {
   const aantalVerbruik=list.filter(r=>r.verbruik!==0).length;
   const aantalRegels=list.filter(r=>r.aanvullen>0).length;
   const actie=busRefillActionRows(busId).length;
+  const splitFout=list.some(r=>r.splitFout);
   btn.style.display=actie>0?'':'none';
+  btn.disabled=splitFout;
+  btn.style.opacity=splitFout?'.5':'';
+  if(splitFout) intro.innerHTML+='<br><span style="color:var(--red)">⚠ Bij een product klopt de verdeling over schap en zolder niet — pas die eerst aan.</span>';
   btn.textContent=aantalRegels>0
     ?`✓ ${aantalRegels} ${aantalRegels===1?'product':'producten'} aanvullen naar ${locName(busId)}${aantalVerbruik?` · ${aantalVerbruik} verbruik boeken`:''}`
     :`✓ ${aantalVerbruik} verbruik boeken in ${locName(busId)}`;
@@ -4618,6 +4706,14 @@ function setRefillCount(productId, raw) {
 // aanvulling, iedereen mag dit (het is een fysieke keuze, geen streefwijziging).
 function setRefillOverride(productId, qty) {
   if(qty==null) delete busRefillOverride[productId]; else busRefillOverride[productId]=qty;
+  delete busRefillSplit[productId];   // verdeling opnieuw berekenen bij ander aanvulgetal
+  renderBusRefill();
+}
+// v2.26.2: verdeling per bron handmatig aanpassen (sessie). key '' = schap.
+function setRefillSplit(productId, key, raw) {
+  const v=parseFloat(String(raw).replace(',','.'));
+  if(!busRefillSplit[productId]) busRefillSplit[productId]={};
+  busRefillSplit[productId][key]=(!Number.isFinite(v)||v<0)?0:roundQ(v);
   renderBusRefill();
 }
 
@@ -4828,9 +4924,14 @@ async function confirmBusRefillImpl() {
       await dbPost('history', {type:'in', product_id:r.product.id, project_id:null, qty:-r.verbruik, note:`Telling ${locName(busId)}: ${r.systeem} → ${r.geteld} (meer aanwezig)`, date:today(), employee_name:getCurrentEmployee()||null, location_id:busId});
     }
     if(r.aanvullen<=0) continue;
-    await applyStockDelta(r.product.id, null, -r.aanvullen);      // uit magazijn
-    await applyStockDelta(r.product.id, busId, r.aanvullen);       // naar bus
-    await dbPost('history', {type:'transfer', product_id:r.product.id, qty:r.aanvullen, note:'Bus aangevuld tot streef', date:today(), employee_name:getCurrentEmployee()||null, location_id:null, location_to_id:busId});
+    if(r.splitFout) { alert(`${r.product.name}: de verdeling over schap en zolder klopt niet.`); setSyncing('ok'); return; }
+    // v2.26.2: per bron boeken (schap = location_id null, zolder = de magazijnlocatie).
+    const bronnen=r.multi ? r.bronnen.filter(x=>x.qty>0) : [{locId:null, naam:'schap', qty:r.aanvullen}];
+    for(const x of bronnen) {
+      await applyStockDelta(r.product.id, x.locId, -x.qty);          // uit schap of magazijnlocatie
+      await applyStockDelta(r.product.id, busId, x.qty);             // naar bus
+      await dbPost('history', {type:'transfer', product_id:r.product.id, qty:x.qty, note:'Bus aangevuld tot streef'+(x.locId?` (uit ${x.naam})`:''), date:today(), employee_name:getCurrentEmployee()||null, location_id:x.locId, location_to_id:busId});
+    }
   }
   closeModal('modal-bus-refill');
   await loadSync();
@@ -4847,10 +4948,10 @@ function openProductDetail(id, limit) {
   const histMore=histAll.length-hist.length;
   const sup=db.suppliers.find(s=>s.id===p.supplier);
   document.getElementById('detail-title').textContent=p.name;
-  const busRows=(db.busStock||[]).filter(r=>r.productId===id&&r.qty>0).map(r=>({name:locName(r.busId), qty:r.qty}));
+  const busRows=(db.busStock||[]).filter(r=>r.productId===id&&r.qty>0&&!isDepot(r.busId)).map(r=>({name:locName(r.busId), qty:r.qty}));
   document.getElementById('detail-content').innerHTML=`
     <div class="stat-grid" style="margin-bottom:14px;grid-template-columns:1fr 1fr 1fr">
-      <div class="stat-card"><div class="stat-val" style="font-size:16px">${p.qty}</div><div class="stat-lbl">${p.unit} in magazijn</div></div>
+      <div class="stat-card"><div class="stat-val" style="font-size:16px">${roundQty(stockQty(p))}</div><div class="stat-lbl">${p.unit} in magazijn${stockBreakdown(p)?`<br><span style="font-size:10px">${stockBreakdown(p)}</span>`:''}</div></div>
       <div class="stat-card"><div class="stat-val" style="font-size:16px">€${(totalQty(p)*p.price).toFixed(0)}</div><div class="stat-lbl">Waarde (totaal)</div></div>
       ${(()=>{ const u=usageSummary(p, histAll); const us=usageStats(p, histAll);
         return u
@@ -4874,7 +4975,7 @@ function openProductDetail(id, limit) {
       const proj=h.projectId?db.projects.find(x=>x.id===h.projectId):null;
       const label=h.type==='out'?'▼ Uit':h.type==='in'?'▲ Retour':h.type==='transfer'?'🔁 Verplaatst':h.type==='count'?(isPriceRow(h)?'💶 Prijs':isTargetRow(h)?'📌 Streef':'🔢 '+histCountLabel(h)):'📦 Ontvangen';
       const route=h.type==='transfer'?` (${locName(h.locationId)} → ${locName(h.locationToId)})`:'';
-      const locTxt=(h.type!=='transfer'&&h.locationId)?'🚐 '+locName(h.locationId):'';
+      const locTxt=(h.type!=='transfer'&&h.locationId)?locIcon(h.locationId)+' '+locName(h.locationId):'';
       const meta=[h.date, h.employee?'👤 '+h.employee:'', locTxt, h.note].filter(Boolean).join(' · ');
       return `<div class="hist-item" onclick="closeModal('modal-detail');openHistoryEdit(${h.id})"><div class="hist-dot ${h.type}"></div>
         <div><div class="hist-text">${label}${isInfoRow(h)?'':' '+h.qty+'×'}${proj?' → '+proj.name:isConsumptionRow(h)?' → 🧽 Algemeen verbruik':''}${route}</div>
@@ -4942,7 +5043,7 @@ function openProjDetail(id) {
     <div class="section-hdr">Materiaalverbruik</div>
     ${lines.length?lines.map(h=>{
       const pr=db.products.find(x=>x.id===h.productId);
-      const meta=[h.date, h.type==='out'?'Uitgegeven':'Retour', h.employee?'👤 '+h.employee:'', h.locationId?'🚐 '+locName(h.locationId):''].filter(Boolean).join(' · ');
+      const meta=[h.date, h.type==='out'?'Uitgegeven':'Retour', h.employee?'👤 '+h.employee:'', h.locationId?locIcon(h.locationId)+' '+locName(h.locationId):''].filter(Boolean).join(' · ');
       const allCodes = (pr&&Array.isArray(pr.color_codes))?pr.color_codes:[];
       const codes = allCodes.length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${allCodes.map(c=>`<span style="font-size:11px;font-family:'JetBrains Mono',monospace;background:var(--surface2);border:1px solid var(--accent);padding:1px 7px;border-radius:4px;color:var(--accent);font-weight:500;letter-spacing:.3px">${c}</span>`).join('')}</div>`:'';
       return `<div class="proj-item" onclick="closeModal('modal-detail');openHistoryEdit(${h.id})">
@@ -5126,17 +5227,22 @@ function renderSettings() {
         const targetCount=(db.busTargets||[]).filter(t=>t.busId===b.id&&t.target>0).length;
         return `<div class="card" style="padding:12px 14px;margin-bottom:8px;${b.active?'':'opacity:.5'}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <span style="font-weight:500">🚐 ${b.name}${b.active?'':' <span style="font-size:10px;color:var(--muted)">(inactief)</span>'}</span>
+          <span style="font-weight:500">${locIcon(b.id)} ${b.name}${b.active?'':' <span style="font-size:10px;color:var(--muted)">(inactief)</span>'}</span>
           <span style="display:flex;gap:4px;flex-shrink:0">
             <button class="cat-del" style="color:var(--accent2);font-size:16px" onclick="editBus(${b.id})" title="Naam wijzigen">✏️</button>
             <button class="cat-del" onclick="toggleBusActive(${b.id})" title="${b.active?'Op inactief zetten':'Heractiveren'}">${b.active?'⊘':'↺'}</button>
           </span>
         </div>
-        <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:4px">${stockCount} producten in voorraad · streef: ${targetCount?targetCount+' producten':'nog niet ingesteld'}</div>
-        <div style="display:flex;gap:8px;margin-top:10px">
+        <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:4px">${stockCount} producten in voorraad${b.type==='magazijn'?' · telt mee als magazijn':` · streef: ${targetCount?targetCount+' producten':'nog niet ingesteld'}`}</div>
+        <div style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px">Soort:
+          <select data-bus-type="${b.id}" onchange="setBusType(${b.id}, this.value)" style="font-size:12px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface)">
+            <option value="bus"${b.type!=='magazijn'?' selected':''}>🚐 Bus</option>
+            <option value="magazijn"${b.type==='magazijn'?' selected':''}>🏠 Magazijnlocatie (telt mee als magazijn)</option>
+          </select></div>
+        ${b.type==='magazijn'?'':`<div style="display:flex;gap:8px;margin-top:10px">
           <button class="btn btn-secondary" style="flex:1;font-size:12px;padding:7px 12px" onclick="openBusTargets(${b.id})">📋 Streef bewerken</button>
           <button class="btn btn-secondary" style="flex:1;font-size:12px;padding:7px 12px" onclick="setBusTargetsFromStock(${b.id})" title="Vervangt ALLE streefwaarden van deze bus door de huidige inhoud">📌 Inhoud → streef</button>
-        </div>
+        </div>`}
       </div>`;
       }).join('');
   }
@@ -5188,7 +5294,7 @@ function countExpected(c, p){
   if(!c.locationId) return true;
   return getBusQty(p.id,c.locationId)>0 || getBusTarget(p.id,c.locationId)>0;
 }
-function countLabel(c){ return `${c.locationId?'🚐':'🏠'} ${locName(c.locationId)}${c.category?' · '+c.category:''}`; }
+function countLabel(c){ return `${locIcon(c.locationId)} ${locName(c.locationId)}${c.category?' · '+c.category:''}`; }
 function countProgress(c){
   const prods=countProducts(c).filter(p=>countExpected(c,p));
   const done=countLines(c.id).length;
@@ -5685,6 +5791,21 @@ async function editBus(id) {
   if((db.buses||[]).some(x=>x.id!==id&&x.name.toLowerCase()===newName.trim().toLowerCase())) { alert('Bestaat al.'); return; }
   setSyncing('syncing');
   await dbPatch('buses', `id=eq.${id}`, {name:newName.trim()});
+  await loadAll(); renderSettings();
+}
+// v2.26.2: soort locatie. Kolom ontbreekt (migratie niet gedraaid) → duidelijke melding.
+async function setBusType(id, type) {
+  if(!isCurrentUserOwner()) { alert('Alleen eigenaren kunnen de soort locatie wijzigen.'); renderSettings(); return; }
+  const b=(db.buses||[]).find(x=>x.id===id); if(!b) return;
+  const nieuw=type==='magazijn'?'magazijn':'bus';
+  if(nieuw===b.type) return;
+  if(nieuw==='magazijn') {
+    const targetCount=(db.busTargets||[]).filter(t=>t.busId===id&&t.target>0).length;
+    if(!confirm(`${b.name} als magazijnlocatie? De voorraad daar telt dan mee voor bestellen en voor Bus aanvullen.${targetCount?`\n\nDe ${targetCount} streefwaarden van deze locatie worden niet meer gebruikt (ze blijven bewaard).`:''}`)) { renderSettings(); return; }
+  }
+  setSyncing('syncing');
+  try { await dbPatch('buses', `id=eq.${id}`, {loc_type:nieuw}); }
+  catch(e) { alert(`Soort niet opgeslagen: ${e.message}\n\nIs de SQL-migratie van v2.26.2 (kolom loc_type) al gedraaid?`); setSyncing('ok'); renderSettings(); return; }
   await loadAll(); renderSettings();
 }
 async function toggleBusActive(id) {
