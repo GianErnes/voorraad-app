@@ -6,10 +6,10 @@
   ╔══════════════════════════════════════════════════════════════════════╗
   ║  VOORRAAD-APP — ERNES SCHILDERS                                      ║
   ║  Single-file HTML · Supabase backend · GitHub Pages hosting          ║
-  ║  Versie: 2.26.2 — LET OP: leidend is de APP_VERSION constante in het  ║
+  ║  Versie: 2.27.0 — LET OP: leidend is de APP_VERSION constante in het  ║
   ║  script. Bump ALTIJD allebei, anders leest de volgende sessie hier   ║
   ║  een verouderd nummer en gaat die van een oude basis uit.            ║
-  ║  Laatst gewijzigd: 2026-11-04                                        ║
+  ║  Laatst gewijzigd: 2026-11-08                                        ║
   ╠══════════════════════════════════════════════════════════════════════╣
   ║                                                                      ║
   ║  ⚠️  LEES DIT ALS EERSTE — VOOR JE IETS WIJZIGT                       ║
@@ -342,6 +342,15 @@
   ║       kloppen; boekt per bron (history transfer met location_id).   ║
   ║    └─ Migratie: migratie-v2.26.2-magazijnlocaties.sql (loc_type).   ║
   ║    └─ Zonder kolom: alles gedraagt zich als v2.26.1 (loc_type=bus). ║
+  ║  • v2.27.0 — 🎤 Spraakinvoer in het uitgeefvenster (eigenaren)       ║
+  ║    └─ Dicteren via het toetsenbord (NL of DE) in #issue-voice-text; ║
+  ║       "Herken" → POST /functions/v1/spraak-uitgifte (Edge Function, ║
+  ║       verify_jwt aan, leest zelf producten/projecten/locaties, vraagt║
+  ║       claude-haiku-5-5) → applyVoiceResult vult project, locatie,   ║
+  ║       product, kleur, aantal; bij twijfel max 3 kandidaten als knop. ║
+  ║    └─ Boekt NIETS: de schilder drukt zelf op Uitgeven/Retourneren.   ║
+  ║    └─ Vangnet voiceFallback: functie onbereikbaar → zoeken op de     ║
+  ║       nummers in de zin (RAL-codes) + aantal lokaal. Geen SQL.       ║
   ║                                                                      ║
   ║  VASTE INSTELLINGEN:                                                 ║
   ║  • Eigenaar-pin: 7102 (alleen bij wisselen naar Gian/Max)            ║
@@ -837,6 +846,20 @@
     </div>
     <div class="form-group" id="issue-product-group">
       <button class="btn btn-secondary btn-full scan-btn" onclick="startScan('issue')" style="margin-top:0;margin-bottom:10px">📷 Scan barcode</button>
+      <!-- v2.27.0: spraakinvoer (eigenaren) -->
+      <div id="issue-voice-wrap" style="display:none;margin-bottom:10px">
+        <button class="btn btn-secondary btn-full" id="issue-voice-btn" onclick="toggleVoicePanel()" style="margin-top:0">🎤 Inspreken</button>
+        <div id="issue-voice-panel" style="display:none;margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface2)">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Tik in het veld, druk op het 🎙 van je toetsenbord en spreek. Bijv. “5 liter Uniprimer RAL 9010 uit Bus 25 op Boersma”. Nederlands of Duits.</div>
+          <textarea id="issue-voice-text" rows="2" placeholder="Spreek in of typ…" style="resize:none;background:var(--surface);min-height:52px"></textarea>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button class="btn btn-primary" id="issue-voice-go" onclick="voiceRecognize()" style="flex:1;margin-top:0">Herken</button>
+            <button class="btn btn-secondary" onclick="clearVoice()" style="flex:0 0 auto;margin-top:0;padding-left:14px;padding-right:14px">Wis</button>
+          </div>
+          <div id="issue-voice-status" style="font-size:13px;margin-top:8px;min-height:18px;line-height:1.45"></div>
+          <div id="issue-voice-candidates" style="display:flex;flex-direction:column;gap:6px;margin-top:6px"></div>
+        </div>
+      </div>
       <label>PRODUCT</label>
       <div style="position:relative;margin-bottom:8px">
         <input id="issue-search" placeholder="🔍 Zoek product…" oninput="filterIssueProducts()" style="padding-right:32px">
@@ -1079,7 +1102,7 @@
 
 <script>
 // ====================== VERSIE-INFO ======================
-const APP_VERSION = '2.26.2';
+const APP_VERSION = '2.27.0';
 const BUILD_DATE = '2026-10-29';
 const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 
@@ -1116,7 +1139,12 @@ const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 // Op false: alleen via Instellingen → Wat is nieuw zichtbaar (handig bij interne wijzigingen).
 const CHANGELOG_PUBLIC = true; // v2.26.2: weer zichtbaar (v2.26.1 was alleen onderhoud)
 const CHANGELOG_HTML = `
-  <strong>v${APP_VERSION}</strong> — de zolder telt mee als magazijn:<br><br>
+  <strong>v${APP_VERSION}</strong> — inspreken wat je meeneemt:<br><br>
+  • <strong>🎤 Inspreken</strong> in het venster Materiaal uitgeven (voorlopig alleen voor eigenaren, in de testfase). Tik op het veld, druk op het microfoontje van je toetsenbord en zeg bijvoorbeeld <em>"5 liter Uniprimer RAL 9010 uit Bus 25 op Boersma"</em>. Mag in het Nederlands of in het Duits.<br><br>
+  • Na <strong>Herken</strong> vult de app project, locatie, product, kleur en aantal in. Twijfelt hij tussen producten, dan krijg je maximaal drie knoppen om uit te kiezen. Wat je niet noemt blijft leeg.<br><br>
+  • <strong>De app boekt niets zelf.</strong> Je controleert de velden en drukt zoals altijd op Uitgeven of Retourneren.<br><br>
+  • De herkenning loopt via een beveiligde functie in Supabase (alleen ingelogd) die een taalmodel raadpleegt. Is die even onbereikbaar, dan zoekt de app zelf op de nummers in je zin.<br><br>
+  <em>Eerder (v2.26.2):</em> de zolder telt mee als magazijn:<br><br>
   • <strong>🏠 Zolder is nu een magazijnlocatie</strong>, geen bus meer. Wat op zolder ligt telt mee voor bestellen: de bestellijst, het tekort, "Laag op voorraad" en de balk op de productkaart rekenen met schap + zolder samen. Een product met 21 op het schap en 252 op zolder staat dus niet meer op de bestellijst.<br><br>
   • Op de kaart zie je waar het ligt: <code>21 op schap + 252 op zolder</code>. Voor producten die alleen op het schap liggen verandert er niets.<br><br>
   • <strong>Bus aanvullen</strong> rekent ook met schap + zolder. Moet er van twee plekken gehaald worden, dan toont de regel de verdeling (bv. <code>21 schap · 3 zolder</code>) en kun je die aanpassen — haal je toch alles van zolder, vul dat in. De som moet kloppen, anders kleurt de regel rood en kun je niet bevestigen. De app boekt precies wat je invult.<br><br>
@@ -4101,8 +4129,180 @@ function openIssueModal(mode) {
 
   document.getElementById('issue-qty').value=1;
   document.getElementById('issue-note').value='';
+  resetVoicePanel();   // v2.27.0
   if(mode==='in') onIssueProjectChange();   // onthouden project → lijst meteen vullen
   openModal('modal-issue');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// v2.27.0 — SPRAAKINVOER in het uitgeefvenster
+// Invoer komt binnen via de dicteerknop van het toetsenbord (NL of DE).
+// "Herken" stuurt alleen de zin naar de Edge Function spraak-uitgifte; die
+// leest zelf producten/projecten/locaties en vraagt het taalmodel. De app
+// vult daarna de velden in. Er wordt NIETS geboekt.
+// ═══════════════════════════════════════════════════════════════════
+const VOICE_FN_URL = SUPA_URL + '/functions/v1/spraak-uitgifte';
+let voiceBusy = false;
+function resetVoicePanel() {
+  const wrap=document.getElementById('issue-voice-wrap'); if(!wrap) return;
+  wrap.style.display = isCurrentUserOwner() ? '' : 'none';
+  document.getElementById('issue-voice-panel').style.display='none';
+  document.getElementById('issue-voice-btn').textContent='🎤 Inspreken';
+  document.getElementById('issue-voice-text').value='';
+  document.getElementById('issue-voice-status').innerHTML='';
+  document.getElementById('issue-voice-candidates').innerHTML='';
+}
+function toggleVoicePanel() {
+  const p=document.getElementById('issue-voice-panel');
+  const open = p.style.display==='none';
+  p.style.display = open ? '' : 'none';
+  document.getElementById('issue-voice-btn').textContent = open ? '🎤 Inspreken ▴' : '🎤 Inspreken';
+  if(open) setTimeout(()=>{ const t=document.getElementById('issue-voice-text'); t.focus(); t.scrollIntoView({block:'center',behavior:'smooth'}); }, 150);
+}
+function clearVoice() {
+  document.getElementById('issue-voice-text').value='';
+  document.getElementById('issue-voice-status').innerHTML='';
+  document.getElementById('issue-voice-candidates').innerHTML='';
+  document.getElementById('issue-voice-text').focus();
+}
+function voiceStatus(html, kind) {
+  const el=document.getElementById('issue-voice-status');
+  const color = kind==='err' ? 'var(--red)' : kind==='ok' ? 'var(--green)' : 'var(--muted)';
+  el.innerHTML = `<span style="color:${color}">${html}</span>`;
+}
+function escapeVoice(t) { return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+async function voiceRecognize() {
+  if(voiceBusy) return;
+  const zin=(document.getElementById('issue-voice-text').value||'').trim();
+  if(!zin) { voiceStatus('Eerst iets inspreken of typen.', 'err'); return; }
+  voiceBusy=true;
+  const btn=document.getElementById('issue-voice-go'); btn.disabled=true; btn.textContent='⏳ Herkennen…';
+  document.getElementById('issue-voice-candidates').innerHTML='';
+  voiceStatus('Zin wordt herkend…');
+  try {
+    const r = await netFetch(VOICE_FN_URL, {
+      method:'POST',
+      headers: authHeaders({'Content-Type':'application/json'}),
+      body: JSON.stringify({ zin, modus: issueMode })
+    }, 'Spraakherkenning');
+    let data=null; try { data=await r.json(); } catch(e) {}
+    if(!r.ok || !data || !data.ok) {
+      const reden = (data && data.fout) ? data.fout : `HTTP ${r.status}`;
+      voiceFallback(zin, reden);
+    } else {
+      applyVoiceResult(zin, data.herkend||{}, data.gebruik||null);
+    }
+  } catch(e) {
+    voiceFallback(zin, (e && e.message) || String(e));
+  } finally {
+    voiceBusy=false; btn.disabled=false; btn.textContent='Herken';
+  }
+}
+// Vult de velden van het uitgeefvenster met wat herkend is. Niet genoemd = ongemoeid.
+function applyVoiceResult(zin, h, gebruik) {
+  const gevuld=[], leeg=[], waarschuwingen=[];
+  // 1. Project
+  const projSel=document.getElementById('issue-project');
+  if(h.project_id!=null) {
+    if(projSel.querySelector(`option[value="${h.project_id}"]`)) {
+      projSel.value=String(h.project_id);
+      const p=db.projects.find(x=>x.id===h.project_id);
+      gevuld.push(`project <strong>${escapeVoice(p?p.name:h.project_id)}</strong>`);
+      if(issueMode==='in') onIssueProjectChange();
+    } else waarschuwingen.push('genoemd project is niet (meer) actief');
+  } else leeg.push('project');
+  // 2. Locatie (0 = Magazijn)
+  const locSel=document.getElementById('issue-location');
+  if(h.locatie_id!=null) {
+    const v = h.locatie_id===0 ? '' : String(h.locatie_id);
+    if(v==='' || locSel.querySelector(`option[value="${v}"]`)) {
+      locSel.value=v; onIssueLocationChange();
+      gevuld.push(`locatie <strong>${escapeVoice(locName(h.locatie_id||null))}</strong>`);
+    } else waarschuwingen.push('genoemde locatie is niet actief');
+  } else leeg.push('locatie');
+  // 3. Product (of kandidaten)
+  if(h.product_id!=null) {
+    const p=db.products.find(x=>x.id===h.product_id);
+    if(p) {
+      document.getElementById('issue-search').value=p.name;
+      if(!issueProducts.some(x=>x.id===p.id)) {
+        // Staat niet in de lijst van deze locatie/dit project: toch tonen, met waarschuwing
+        issueProducts = issueProducts.concat([p]);
+        waarschuwingen.push(issueMode==='in' ? `${escapeVoice(p.name)} staat niet open op dit project` : `${escapeVoice(p.name)} ligt volgens de app niet in ${escapeVoice(locName(getIssueLocation()))}`);
+      }
+      filterIssueProducts();
+      selectIssueProduct(p.id);
+      gevuld.push(`product <strong>${escapeVoice(p.name)}</strong>`);
+      // 4. Kleur: alleen als de keuzelijst zichtbaar is en de code erin staat
+      if(h.kleur) {
+        const grp=document.getElementById('issue-color-group'), sel=document.getElementById('issue-color');
+        if(grp.style.display!=='none') {
+          const want=normalizeForSearch(h.kleur);
+          const opt=[...sel.options].find(o=>o.value && (normalizeForSearch(o.value)===want || normalizeForSearch(o.value).includes(want) || want.includes(normalizeForSearch(o.value))));
+          if(opt) { sel.value=opt.value; gevuld.push(`kleur <strong>${escapeVoice(opt.value)}</strong>`); }
+          else waarschuwingen.push(`kleur "${escapeVoice(h.kleur)}" staat niet bij dit product — kies zelf`);
+        } else if(Array.isArray(p.color_codes)&&p.color_codes.length===1) {
+          gevuld.push(`kleur <strong>${escapeVoice(p.color_codes[0])}</strong>`);
+        }
+      } else if(document.getElementById('issue-color-group').style.display!=='none') leeg.push('kleur');
+    }
+  } else if(Array.isArray(h.kandidaten) && h.kandidaten.length) {
+    renderVoiceCandidates(h.kandidaten, h.aantal);
+    leeg.push('product (kies hieronder)');
+  } else {
+    leeg.push('product (niet herkend)');
+    // Hulp: zoek alvast op nummers uit de zin
+    const nums=voiceNumbers(zin); if(nums.length) { document.getElementById('issue-search').value=nums.join(' '); filterIssueProducts(); }
+  }
+  // 5. Aantal — ná selectIssueProduct, want die zet een standaardaantal
+  if(h.aantal!=null) { document.getElementById('issue-qty').value=h.aantal; gevuld.push(`aantal <strong>${escapeVoice(h.aantal)}</strong>`); }
+  else leeg.push('aantal');
+  // 6. Actie past bij het venster?
+  if(h.actie==='retour' && issueMode==='out') waarschuwingen.push('je zei "retour", maar dit venster is Uitgeven');
+  if(h.actie==='uit' && issueMode==='in') waarschuwingen.push('je zei "uitgeven", maar dit venster is Retourneren');
+
+  let html='';
+  if(gevuld.length) html+=`✅ Ingevuld: ${gevuld.join(', ')}.`;
+  if(leeg.length) html+=`${html?'<br>':''}<span style="color:var(--muted)">Niet genoemd: ${leeg.join(', ')}.</span>`;
+  if(waarschuwingen.length) html+=`<br><span style="color:var(--red)">⚠️ ${waarschuwingen.join(' · ')}.</span>`;
+  if(h.toelichting) html+=`<br><span style="color:var(--muted)">${escapeVoice(h.toelichting)}</span>`;
+  html+=`<br><span style="color:var(--muted)">Controleer en druk op ${issueMode==='out'?'Uitgeven':'Retourneren'}.</span>`;
+  if(gebruik) html+=`<br><span style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">${escapeVoice(gebruik.model||'')} · ${gebruik.invoer||0} in (${gebruik.cache_gelezen||0} uit cache) · ${gebruik.uitvoer||0} uit · ${h.taal||''}</span>`;
+  document.getElementById('issue-voice-status').innerHTML=html;
+}
+function renderVoiceCandidates(kandidaten, aantal) {
+  const box=document.getElementById('issue-voice-candidates');
+  box.innerHTML = kandidaten.map(k=>{
+    const p=db.products.find(x=>x.id===k.id); if(!p) return '';
+    const codes=(Array.isArray(p.color_codes)&&p.color_codes.length)?` <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--accent)">${escapeVoice(p.color_codes.join(', '))}</span>`:'';
+    return `<button class="btn btn-secondary" style="display:block;width:100%;margin-top:0;text-align:left;padding:10px 12px;font-size:14px" onclick="pickVoiceCandidate(${p.id}, ${aantal!=null?aantal:'null'})">
+      <div style="font-weight:500">${escapeVoice(p.name)}${codes}</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:2px">${escapeVoice(p.cat||'')}${k.reden?' · '+escapeVoice(k.reden):''}</div>
+    </button>`;
+  }).join('');
+}
+function pickVoiceCandidate(id, aantal) {
+  const p=db.products.find(x=>x.id===id); if(!p) return;
+  if(!issueProducts.some(x=>x.id===id)) issueProducts=issueProducts.concat([p]);
+  document.getElementById('issue-search').value=p.name;
+  filterIssueProducts();
+  selectIssueProduct(id);
+  if(aantal!=null) document.getElementById('issue-qty').value=aantal;
+  document.getElementById('issue-voice-candidates').innerHTML='';
+  voiceStatus(`✅ Gekozen: <strong>${escapeVoice(p.name)}</strong>. Controleer en druk op ${issueMode==='out'?'Uitgeven':'Retourneren'}.`, 'ok');
+}
+// Getallen van 3–5 cijfers (RAL-codes, artikelnummers) uit de zin
+function voiceNumbers(zin) { return (String(zin).match(/\b\d{3,5}\b/g)||[]); }
+// Vangnet zonder taalmodel: zoeken op nummers, aantal lokaal raden
+function voiceFallback(zin, reden) {
+  const nums=voiceNumbers(zin);
+  const qtyMatch=String(zin).replace(',', '.').match(/(?:^|\s)(\d{1,3}(?:\.\d+)?)(?=\s|$)/);
+  let gevuld=[];
+  if(nums.length) { document.getElementById('issue-search').value=nums.join(' '); filterIssueProducts(); gevuld.push(`gezocht op <strong>${escapeVoice(nums.join(' '))}</strong>`); }
+  if(qtyMatch && !nums.includes(qtyMatch[1])) { const q=parseFloat(qtyMatch[1]); if(q>0&&q<=500) { document.getElementById('issue-qty').value=q; gevuld.push(`aantal <strong>${q}</strong>`); } }
+  document.getElementById('issue-voice-status').innerHTML =
+    `<span style="color:var(--red)">⚠️ Herkenning via het taalmodel lukte niet (${escapeVoice(reden)}).</span><br>`+
+    (gevuld.length ? `<span style="color:var(--muted)">Vangnet: ${gevuld.join(', ')} — kies het product in de lijst.</span>` : `<span style="color:var(--muted)">Geen nummers in de zin om op te zoeken; zoek het product handmatig.</span>`);
 }
 // v2.15.0: laatst gebruikte project/locatie per medewerker, op deze telefoon.
 // Alleen bewaard na een GESLAAGDE boeking, dus nooit een keuze die niet is gebruikt.
