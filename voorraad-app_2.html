@@ -6,7 +6,7 @@
   ╔══════════════════════════════════════════════════════════════════════╗
   ║  VOORRAAD-APP — ERNES SCHILDERS                                      ║
   ║  Single-file HTML · Supabase backend · GitHub Pages hosting          ║
-  ║  Versie: 2.27.1 — LET OP: leidend is de APP_VERSION constante in het  ║
+  ║  Versie: 2.27.2 — LET OP: leidend is de APP_VERSION constante in het  ║
   ║  script. Bump ALTIJD allebei, anders leest de volgende sessie hier   ║
   ║  een verouderd nummer en gaat die van een oude basis uit.            ║
   ║  Laatst gewijzigd: 2026-11-13                                        ║
@@ -355,6 +355,10 @@
   ║    └─ toggleProductOrdered(id): zet last_ordered_at van ÉÉN regulier ║
   ║       product op nu of op null. Knop per sup-row; losse bestellingen ║
   ║       houden hun eigen "✕ annuleer". markSupOrdered blijft. Geen SQL.║
+  ║  • v2.27.2 — regelknop werd een AANVINKVAKJE "besteld"               ║
+  ║    └─ v2.27.1 toonde de ACTIE als knoptekst ("✓ besteld" op een      ║
+  ║       niet-besteld artikel) en las als de STAND. Nu: vinkje aan =    ║
+  ║       besteld, leeg = niet besteld. Niet terug naar actieteksten.    ║
   ║                                                                      ║
   ║  VASTE INSTELLINGEN:                                                 ║
   ║  • Eigenaar-pin: 7102 (alleen bij wisselen naar Gian/Max)            ║
@@ -516,6 +520,9 @@
   .sup-row{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid var(--border);}
   .sup-row:last-of-type{border-bottom:none;}
   .sup-row.ordered{opacity:.65;background:rgba(76,175,125,.06);}
+  .row-ordered-chk{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:6px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap;padding:4px 0 4px 8px;-webkit-tap-highlight-color:transparent;}
+  .row-ordered-chk.on{color:var(--green);font-weight:600;}
+  .row-ordered-chk input{width:20px;height:20px;margin:0;accent-color:var(--green);cursor:pointer;flex:0 0 auto;}
   .sup-block-footer{padding:10px 14px;background:var(--surface2);border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;}
   .cat-tag{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border);}
   .cat-tag:last-child{border-bottom:none;}
@@ -1106,7 +1113,7 @@
 
 <script>
 // ====================== VERSIE-INFO ======================
-const APP_VERSION = '2.27.1';
+const APP_VERSION = '2.27.2';
 const BUILD_DATE = '2026-11-13';
 const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 
@@ -1143,9 +1150,10 @@ const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 // Op false: alleen via Instellingen → Wat is nieuw zichtbaar (handig bij interne wijzigingen).
 const CHANGELOG_PUBLIC = true; // v2.26.2: weer zichtbaar (v2.26.1 was alleen onderhoud)
 const CHANGELOG_HTML = `
-  <strong>v${APP_VERSION}</strong> — "besteld" per artikel aan of uit:<br><br>
-  • <strong>Bestellen-tab</strong> (eigenaar): elk artikel heeft nu een eigen knopje. <strong>✓ besteld</strong> zet alleen dat artikel op besteld; <strong>↩️ niet besteld</strong> haalt het vinkje van alleen dat artikel weer weg. Handig als je bij een leverancier maar een deel hebt besteld.<br><br>
-  • De knop onderaan (<strong>✓ Markeer besteld</strong> / <strong>↩️ Reset</strong>) blijft bestaan en werkt nog steeds voor de hele leverancier in één keer.<br><br>
+  <strong>v${APP_VERSION}</strong> — "besteld" per artikel aanvinken:<br><br>
+  • <strong>Bestellen-tab</strong> (eigenaar): elk artikel heeft een eigen vakje <strong>besteld</strong>. Vinkje erin = besteld (de regel kleurt groen). Vakje leeg = niet besteld. Tik op het vakje om het aan of uit te zetten, alleen voor dat ene artikel. Handig als je bij een leverancier maar een deel hebt besteld.<br><br>
+  • De knop onderaan (<strong>✓ Markeer besteld</strong> / <strong>↩️ Reset</strong>) blijft bestaan en werkt voor de hele leverancier in één keer.<br><br>
+  • Een artikel blijft op de lijst staan zolang de voorraad onder het minimum zit, ook als het vakje leeg is.<br><br>
   <em>Eerder (v2.27.0):</em> inspreken wat je meeneemt:<br><br>
   • <strong>🎤 Inspreken</strong> in het venster Materiaal uitgeven (voorlopig alleen voor eigenaren, in de testfase). Tik op het veld, druk op het microfoontje van je toetsenbord en zeg bijvoorbeeld <em>"5 liter Uniprimer RAL 9010 uit Bus 25 op Boersma"</em>. Mag in het Nederlands of in het Duits.<br><br>
   • Na <strong>Herken</strong> vult de app project, locatie, product, kleur en aantal in. Twijfelt hij tussen producten, dan krijg je maximaal drie knoppen om uit te kiezen. Wat je niet noemt blijft leeg.<br><br>
@@ -3008,7 +3016,7 @@ function renderOrders() {
             <div style="text-align:right"><div style="font-family:'JetBrains Mono',monospace;font-size:15px;color:var(--accent)">${q} ${p.unit}</div>
             ${packs>1?`<div class="card-sub" style="font-size:11px">${packs}× ${p.pack} ${p.unit}</div>`:''}
             ${isLooseOrder(p)?`<button onclick="openReceiveSupModal(${p.supplier===null?'null':p.supplier},${p.id})" title="Alleen deze losse bestelling ontvangen" style="margin-top:6px;background:var(--green);border:1px solid var(--green);border-radius:6px;color:#fff;font-size:11px;padding:4px 9px;cursor:pointer;font-weight:500">📦 Ontvangen</button>`:''}
-            ${!isLooseOrder(p)&&isCurrentUserOwner()?`<button class="row-ordered-btn" onclick="toggleProductOrdered(${p.id})" title="${ordered?'Dit artikel is niet besteld: markering weghalen':'Alleen dit artikel als besteld markeren'}" style="display:block;margin:6px 0 0 auto;background:none;border:1px solid ${ordered?'var(--border)':'var(--green)'};border-radius:6px;color:${ordered?'var(--muted)':'var(--green)'};font-size:11px;padding:4px 9px;cursor:pointer;white-space:nowrap">${ordered?'↩️ niet besteld':'✓ besteld'}</button>`:''}
+            ${!isLooseOrder(p)&&isCurrentUserOwner()?`<label class="row-ordered-chk${ordered?' on':''}" title="Vinkje = besteld. Geldt alleen voor dit artikel."><input type="checkbox" ${ordered?'checked':''} onchange="toggleProductOrdered(${p.id})"> besteld</label>`:''}
             ${isLooseOrder(p)&&isCurrentUserOwner()?`<button onclick="cancelLooseOrder(${p.id})" title="Losse bestelling annuleren" style="margin-top:4px;background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);font-size:11px;padding:2px 8px;cursor:pointer">✕ annuleer</button>`:''}
             </div>
           </div>`;}).join('')}
@@ -3119,6 +3127,7 @@ async function toggleProductOrdered(id) {
     console.error('Besteld-markering mislukt:', e);
     setSyncing('error');
     alert('Markering opslaan mislukt: '+(e.message||e));
+    renderPage(currentPage);                   // vakje terug naar de echte stand
   } finally { _orderedToggleBusy=false; }
 }
 function shareOrCopy(txt,title) {
