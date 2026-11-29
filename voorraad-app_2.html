@@ -6,10 +6,10 @@
   ╔══════════════════════════════════════════════════════════════════════╗
   ║  VOORRAAD-APP — ERNES SCHILDERS                                      ║
   ║  Single-file HTML · Supabase backend · GitHub Pages hosting          ║
-  ║  Versie: 2.27.2 — LET OP: leidend is de APP_VERSION constante in het  ║
+  ║  Versie: 2.27.3 — LET OP: leidend is de APP_VERSION constante in het  ║
   ║  script. Bump ALTIJD allebei, anders leest de volgende sessie hier   ║
   ║  een verouderd nummer en gaat die van een oude basis uit.            ║
-  ║  Laatst gewijzigd: 2026-11-13                                        ║
+  ║  Laatst gewijzigd: 2026-11-29                                        ║
   ╠══════════════════════════════════════════════════════════════════════╣
   ║                                                                      ║
   ║  ⚠️  LEES DIT ALS EERSTE — VOOR JE IETS WIJZIGT                       ║
@@ -359,6 +359,13 @@
   ║    └─ v2.27.1 toonde de ACTIE als knoptekst ("✓ besteld" op een      ║
   ║       niet-besteld artikel) en las als de STAND. Nu: vinkje aan =    ║
   ║       besteld, leeg = niet besteld. Niet terug naar actieteksten.    ║
+  ║  • v2.27.3 — eigenaar wordt per apparaat onthouden                   ║
+  ║    └─ Na naamkeuze + juiste eigenaar-pin: {id,name} in localStorage  ║
+  ║       (OWNER_REMEMBER_KEY). checkEmployee() herstelt de keuze na een ║
+  ║       herstart ALLEEN als dat id nog actief én eigenaar is; anders   ║
+  ║       wissen en gewoon de naamkiezer. Gewone medewerkers: ongewijzigd║
+  ║       (sessionStorage, elke keer kiezen). Vergeten bij: wisselen naar║
+  ║       niet-eigenaar, afmelden, knop onder Instellingen. Geen SQL.    ║
   ║                                                                      ║
   ║  VASTE INSTELLINGEN:                                                 ║
   ║  • Eigenaar-pin: 7102 (alleen bij wisselen naar Gian/Max)            ║
@@ -737,6 +744,10 @@
       <div style="font-size:12px;color:var(--muted);margin-bottom:14px" id="app-info-build">Build —</div>
       <button class="btn btn-secondary btn-full" onclick="showChangelog()" style="margin-top:0">📋 Wat is nieuw</button>
       <button class="btn btn-secondary btn-full" onclick="authLogout()" style="margin-top:8px">🔒 Afmelden op deze telefoon</button>
+      <div id="owner-remember-box" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Dit apparaat onthoudt je als eigenaar: <strong id="owner-remember-name" style="color:var(--text)"></strong>. De naamkeuze en de pin worden hier niet meer gevraagd.</div>
+        <button class="btn btn-secondary btn-full" onclick="forgetOwnerHere()" style="margin-top:0">👑 Niet meer onthouden op dit apparaat</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1113,8 +1124,8 @@
 
 <script>
 // ====================== VERSIE-INFO ======================
-const APP_VERSION = '2.27.2';
-const BUILD_DATE = '2026-11-13';
+const APP_VERSION = '2.27.3';
+const BUILD_DATE = '2026-11-29';
 const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 
 // ====================== TOETSENBORD-COMPENSATIE (v2.9.9) ======================
@@ -1150,7 +1161,11 @@ const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 // Op false: alleen via Instellingen → Wat is nieuw zichtbaar (handig bij interne wijzigingen).
 const CHANGELOG_PUBLIC = true; // v2.26.2: weer zichtbaar (v2.26.1 was alleen onderhoud)
 const CHANGELOG_HTML = `
-  <strong>v${APP_VERSION}</strong> — "besteld" per artikel aanvinken:<br><br>
+  <strong>v${APP_VERSION}</strong> — eigenaar hoeft niet steeds opnieuw naam en pin in te voeren:<br><br>
+  • <strong>Eigenaren</strong>: kies één keer je naam en toets één keer de eigenaar-pin in. Daarna onthoudt dit apparaat je, ook als de app is afgesloten of de telefoon vergrendeld was.<br><br>
+  • <strong>Gewone medewerkers</strong>: niets veranderd. Je kiest zoals altijd je naam bij het openen.<br><br>
+  • Wissel je op dit apparaat naar een andere medewerker, of meld je af, dan wordt de eigenaar vergeten. Dat kan ook met de knop <strong>👑 Niet meer onthouden op dit apparaat</strong> onderaan Instellingen. Gebruik die op een gedeeld apparaat.<br><br>
+  <em>Eerder (v2.27.2):</em> "besteld" per artikel aanvinken:<br><br>
   • <strong>Bestellen-tab</strong> (eigenaar): elk artikel heeft een eigen vakje <strong>besteld</strong>. Vinkje erin = besteld (de regel kleurt groen). Vakje leeg = niet besteld. Tik op het vakje om het aan of uit te zetten, alleen voor dat ene artikel. Handig als je bij een leverancier maar een deel hebt besteld.<br><br>
   • De knop onderaan (<strong>✓ Markeer besteld</strong> / <strong>↩️ Reset</strong>) blijft bestaan en werkt voor de hele leverancier in één keer.<br><br>
   • Een artikel blijft op de lijst staan zolang de voorraad onder het minimum zit, ook als het vakje leeg is.<br><br>
@@ -1313,8 +1328,52 @@ function isCurrentUserOwner() {
 }
 function setCurrentEmployee(name) {
   if(name) sessionStorage.setItem(EMPLOYEE_KEY, name);
-  else sessionStorage.removeItem(EMPLOYEE_KEY);
+  else { sessionStorage.removeItem(EMPLOYEE_KEY); forgetOwner(); }
   renderEmployeeBadge();
+}
+// ---- v2.27.3: eigenaar onthouden per apparaat ----
+// Alleen een EIGENAAR die de pin goed heeft ingevoerd wordt onthouden (localStorage,
+// op id zodat hernoemen geen kwaad kan). Gewone medewerkers kiezen elke keer opnieuw.
+// Bij twijfel (onleesbaar, id weg, niet meer eigenaar, inactief) vergeten we de keuze
+// en valt de app terug op de gewone naamkiezer met pin.
+const OWNER_REMEMBER_KEY = 'ernes_owner_remember_v1';
+function getRememberedOwner() {
+  try {
+    const r = JSON.parse(localStorage.getItem(OWNER_REMEMBER_KEY) || 'null');
+    return (r && r.id != null) ? r : null;
+  } catch(e) { return null; }
+}
+function rememberOwner(emp) {
+  try { localStorage.setItem(OWNER_REMEMBER_KEY, JSON.stringify({id:emp.id, name:emp.name})); } catch(e) {}
+  renderOwnerRemember();
+}
+function forgetOwner() {
+  try { localStorage.removeItem(OWNER_REMEMBER_KEY); } catch(e) {}
+  renderOwnerRemember();
+}
+// Controleert de onthouden eigenaar tegen de medewerkerslijst uit de database en zet
+// hem zo nodig terug als huidige medewerker. Doet niets zolang de lijst leeg is
+// (laden mislukt): dan blijft de keuze bewaard voor de volgende keer.
+function restoreRememberedOwner() {
+  const r = getRememberedOwner(); if(!r) return;
+  const emps = db.employees || []; if(!emps.length) return;
+  const rec = emps.find(e => String(e.id) === String(r.id));
+  if(!rec || !rec.active || !rec.isOwner) { forgetOwner(); return; }
+  if(rec.name !== r.name) rememberOwner(rec);              // elders hernoemd
+  if(!getCurrentEmployee()) sessionStorage.setItem(EMPLOYEE_KEY, rec.name);
+}
+function renderOwnerRemember() {
+  const box = document.getElementById('owner-remember-box'); if(!box) return;
+  const r = getRememberedOwner();
+  if(!r) { box.style.display='none'; return; }
+  document.getElementById('owner-remember-name').textContent = r.name;
+  box.style.display='';
+}
+function forgetOwnerHere() {
+  if(!confirm('Dit apparaat onthoudt je dan niet meer als eigenaar. Je kiest daarna opnieuw je naam en toetst de pin in. Doorgaan?')) return;
+  setCurrentEmployee('');   // wist ook de onthouden eigenaar
+  setPage('dashboard');
+  openEmployeePicker(true);
 }
 function renderEmployeeBadge() {
   const cur=getCurrentEmployee();
@@ -1334,6 +1393,8 @@ function renderEmployeeBadge() {
 function checkEmployee() {
   // Wordt aangeroepen na pin-unlock en na loadAll().
   // Toont picker als nog geen medewerker is gekozen voor deze sessie.
+  restoreRememberedOwner();   // v2.27.3
+  renderOwnerRemember();
   if(!getCurrentEmployee()) {
     openEmployeePicker(true);
   } else {
@@ -1359,10 +1420,12 @@ function pickEmployee(name) {
   if(target && target.isOwner) {
     requestOwnerPin(name, ()=>{
       setCurrentEmployee(name);
+      rememberOwner(target);   // v2.27.3: pin was goed → onthouden op dit apparaat
       closeModal('modal-employee');
     });
     return;
   }
+  forgetOwner();               // v2.27.3: gewisseld naar een niet-eigenaar
   setCurrentEmployee(name);
   closeModal('modal-employee');
 }
@@ -1525,6 +1588,8 @@ async function authLogout() {
   if(!confirm('Afmelden op deze telefoon? Je moet daarna opnieuw inloggen.')) return;
   try { await fetch(`${SUPA_URL}/auth/v1/logout`, { method:'POST', headers: authHeaders() }); } catch(e) {}
   saveAuth(null);
+  forgetOwner();   // v2.27.3
+  try { sessionStorage.removeItem(EMPLOYEE_KEY); } catch(e) {}
   location.reload();
 }
 
