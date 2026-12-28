@@ -6,10 +6,10 @@
   ╔══════════════════════════════════════════════════════════════════════╗
   ║  VOORRAAD-APP — ERNES SCHILDERS                                      ║
   ║  Single-file HTML · Supabase backend · GitHub Pages hosting          ║
-  ║  Versie: 2.27.3 — LET OP: leidend is de APP_VERSION constante in het  ║
+  ║  Versie: 2.27.4 — LET OP: leidend is de APP_VERSION constante in het  ║
   ║  script. Bump ALTIJD allebei, anders leest de volgende sessie hier   ║
   ║  een verouderd nummer en gaat die van een oude basis uit.            ║
-  ║  Laatst gewijzigd: 2026-11-29                                        ║
+  ║  Laatst gewijzigd: 2026-12-28                                        ║
   ╠══════════════════════════════════════════════════════════════════════╣
   ║                                                                      ║
   ║  ⚠️  LEES DIT ALS EERSTE — VOOR JE IETS WIJZIGT                       ║
@@ -366,6 +366,14 @@
   ║       wissen en gewoon de naamkiezer. Gewone medewerkers: ongewijzigd║
   ║       (sessionStorage, elke keer kiezen). Vergeten bij: wisselen naar║
   ║       niet-eigenaar, afmelden, knop onder Instellingen. Geen SQL.    ║
+  ║  • v2.27.4 — niet ingelogd = niets ophalen (leeg naamvenster weg)    ║
+  ║    └─ Na een ingetrokken sessie haalde de poll alles op met de       ║
+  ║       openbare sleutel als bewijs: 200 met lege lijsten, dus een     ║
+  ║       "geslaagde" lege laadronde en de naamkiezer met "Nog geen      ║
+  ║       medewerkers" achter het inlogscherm. Nu: netFetch() weigert    ║
+  ║       zonder inlog (fout met notLoggedIn), loadAll/loadSync/poll/    ║
+  ║       rtFlush slaan over, en checkEmployee() sluit een verplichte    ║
+  ║       naamkiezer zodra er een medewerker bekend is. Geen SQL.        ║
   ║                                                                      ║
   ║  VASTE INSTELLINGEN:                                                 ║
   ║  • Eigenaar-pin: 7102 (alleen bij wisselen naar Gian/Max)            ║
@@ -1124,8 +1132,8 @@
 
 <script>
 // ====================== VERSIE-INFO ======================
-const APP_VERSION = '2.27.3';
-const BUILD_DATE = '2026-11-29';
+const APP_VERSION = '2.27.4';
+const BUILD_DATE = '2026-12-28';
 const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 
 // ====================== TOETSENBORD-COMPENSATIE (v2.9.9) ======================
@@ -1161,7 +1169,9 @@ const WELCOME_KEY = 'welcome_seen_v' + APP_VERSION;
 // Op false: alleen via Instellingen → Wat is nieuw zichtbaar (handig bij interne wijzigingen).
 const CHANGELOG_PUBLIC = true; // v2.26.2: weer zichtbaar (v2.26.1 was alleen onderhoud)
 const CHANGELOG_HTML = `
-  <strong>v${APP_VERSION}</strong> — eigenaar hoeft niet steeds opnieuw naam en pin in te voeren:<br><br>
+  <strong>v${APP_VERSION}</strong> — reparatie na opnieuw inloggen:<br><br>
+  • Na opnieuw inloggen bleef soms het venster <strong>Wie ben jij vandaag?</strong> staan met "Nog geen medewerkers", zonder kruisje. Dat is opgelost. Zie je het toch nog: voeg niets toe en meld het.<br><br>
+  <em>Eerder (v2.27.3):</em> eigenaar hoeft niet steeds opnieuw naam en pin in te voeren:<br><br>
   • <strong>Eigenaren</strong>: kies één keer je naam en toets één keer de eigenaar-pin in. Daarna onthoudt dit apparaat je, ook als de app is afgesloten of de telefoon vergrendeld was.<br><br>
   • <strong>Gewone medewerkers</strong>: niets veranderd. Je kiest zoals altijd je naam bij het openen.<br><br>
   • Wissel je op dit apparaat naar een andere medewerker, of meld je af, dan wordt de eigenaar vergeten. Dat kan ook met de knop <strong>👑 Niet meer onthouden op dit apparaat</strong> onderaan Instellingen. Gebruik die op een gedeeld apparaat.<br><br>
@@ -1399,6 +1409,11 @@ function checkEmployee() {
     openEmployeePicker(true);
   } else {
     renderEmployeeBadge();
+    // v2.27.4: staat de VERPLICHTE naamkiezer (× verborgen) nog open van een eerdere
+    // ronde, dan is hij nu overbodig en kan niemand hem wegklikken: sluiten.
+    // De vrijwillige kiezer ("Wissel van medewerker", × zichtbaar) blijft staan.
+    const m=document.getElementById('modal-employee'), x=document.getElementById('emp-modal-close');
+    if(m && x && m.classList.contains('open') && x.style.display==='none') closeModal('modal-employee');
   }
 }
 function openEmployeePicker(required) {
@@ -1617,6 +1632,15 @@ function updateBusyPill() {
     pill.classList.remove('show');
   }
 }
+// v2.27.4: één herkenbare fout voor "niet (meer) ingelogd". Zorgt ook dat het
+// inlogscherm er staat, zonder een melding die er al staat te wissen.
+function notLoggedInError() {
+  const scr=document.getElementById('login-screen');
+  if(scr && !scr.classList.contains('show')) showLogin();
+  const e=new Error('Je bent niet ingelogd. Log opnieuw in.');
+  e.notLoggedIn=true;
+  return e;
+}
 async function netFetch(url, opts={}, label='') {
   const write = (opts.method||'GET') !== 'GET';
   const ctrl = (typeof AbortController!=='undefined') ? new AbortController() : null;
@@ -1624,17 +1648,21 @@ async function netFetch(url, opts={}, label='') {
   if(write) { _netWrites++; updateBusyPill(); }
   try {
     // v2.26.0: vers token meesturen; bij 401 één keer verversen en herhalen.
-    await ensureAuth();
+    // v2.27.4: zonder inlog gaat er géén verzoek de deur uit. Voorheen ging het dan
+    // met de openbare sleutel als bewijs; de database antwoordt daarop met 200 en
+    // lege lijsten, en dat zag de app aan voor "geladen, maar er is niets".
+    if(!(await ensureAuth()) || !auth) throw notLoggedInError();
     const withAuth = (o)=> (o.headers && o.headers.Authorization && auth) ? {...o, headers:{...o.headers, Authorization:'Bearer '+auth.access_token}} : o;
     let r = await fetch(url, ctrl ? {...withAuth(opts), signal:ctrl.signal} : withAuth(opts));
     if(r.status===401 && auth) {
       let ok=false;
       try { await authRefresh(); ok=true; } catch(e2) {}
       if(ok) r = await fetch(url, ctrl ? {...withAuth(opts), signal:ctrl.signal} : withAuth(opts));
-      if(r.status===401) { saveAuth(null); showLogin('Je sessie is verlopen. Log opnieuw in.'); }
+      if(r.status===401) { saveAuth(null); showLogin('Je sessie is verlopen. Log opnieuw in.'); throw notLoggedInError(); }
     }
     return r;
   } catch(e) {
+    if(e && e.notLoggedIn) throw e;   // v2.27.4: geen verbindingsfout van maken
     if(e && e.name==='AbortError') throw new Error(`${label||'Verzoek'}: geen antwoord van de database binnen ${Math.round(NET_TIMEOUT_MS/1000)} seconden. Controleer de verbinding en probeer opnieuw.`);
     throw new Error(`${label||'Verzoek'}: geen verbinding met de database (${e&&e.message||e}). Ben je online?`);
   } finally {
@@ -1835,6 +1863,7 @@ function mapBusStockRow(r) { return {id:r.id,busId:r.bus_id,productId:r.product_
 function mapBusTargetRow(r) { return {id:r.id,busId:r.bus_id,productId:r.product_id,target:Number(r.target_qty)||0}; }
 
 async function loadAll() {
+  if(!auth) { notLoggedInError(); return; }   // v2.27.4: niet ingelogd = niets ophalen (toont het inlogscherm)
   setSyncing('syncing');
   try {
     const [cats, sups, prods, projs, hist, emps, buses, busStock, busTargets] = await Promise.all([
@@ -1878,6 +1907,9 @@ async function loadAll() {
   } catch(e) {
     console.error('Laad fout:', e);
     setSyncing('error');
+    // v2.27.4: sessie weg tijdens het laden → het inlogscherm staat er al; geen
+    // paneel "Verbindingsfout" erachter. Na inloggen laadt de app opnieuw.
+    if((e && e.notLoggedIn) || !auth) return;
     document.getElementById('loading-screen').innerHTML=`
       <div style="padding:30px;text-align:center">
         <div style="font-size:40px;margin-bottom:16px">⚠️</div>
@@ -1894,6 +1926,7 @@ async function loadAll() {
 // die veranderen zelden en worden door de volledige ronde opgehaald (max 1 min oud).
 // Elke CRUD-actie op die tabellen roept zelf loadAll() aan, dus daar merk je niets van.
 async function loadSync() {
+  if(!auth) return;                                                    // v2.27.4
   if(!lastFullLoad) return loadAll();                                  // nog nooit geladen
   if(Date.now()-lastFullLoad > FULL_EVERY_MS) return loadAll();        // tijd voor alles
   setSyncing('syncing');
@@ -2050,6 +2083,7 @@ async function rtFlush() {
 
 // Vangnet-poll (ongewijzigd uit v2.9.6, alleen de frequentie is variabel).
 async function pollTick() {
+  if(!auth) return;   // v2.27.4: niet ingelogd = niet pollen
   if(document.visibilityState!=='visible') return;
   if(pollBusy || isEditing()) return;
   pollBusy = true;
